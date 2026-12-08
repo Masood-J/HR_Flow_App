@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "HR Flow",
-  description: "A simple HR workflow application.",
+  title: "PeopleFlow",
+  description: "A thoughtful space to share feedback and celebrate your people.",
 };
 
 export default function RootLayout({
