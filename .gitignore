@@ -1,0 +1,17 @@
+# Node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+backend/.venv/
+
+# Local database and environment files
+backend/data/*.db
+.env
+.env.*
+!.env.example
