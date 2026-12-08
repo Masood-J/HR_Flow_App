@@ -52,7 +52,11 @@ When `APP_ENV=development` and `PEOPLEFLOW_DEV_SEED_PASSWORD` is set, startup se
 
 All local seed accounts use that environment-provided passphrase. The app stores only scrypt password hashes and SHA-256 hashes of randomly generated server-side session tokens; the session cookie is HTTP-only and same-site. The cookie is marked `Secure` by default when `APP_ENV=production`. Seed accounts are strictly for local development and are not production-ready credentials. Production startup does not create these accounts; do not expose the development database or passphrase. For HTTPS deployments, set `APP_ENV=production` and configure `NEXT_PUBLIC_API_URL` and an exact `PEOPLEFLOW_CORS_ORIGINS` allowlist.
 
-Authentication and profile endpoints are backed by SQLite. Role-specific screens are gated by the authenticated profile. The dashboard content remains sample frontend data and is not an authenticated or persistent business-data API yet; do not treat it as confidential or use it as a production data store.
+Authentication and business records are backed by SQLite. On startup, the app creates or upgrades the user profile columns and creates the submissions, badge, and appreciation tables. With the local seed password configured, startup idempotently seeds three example submissions, five badge definitions, and four linked appreciation records for the development accounts. Records remain in the configured SQLite database across API restarts; remove the local database file if you want to reset the demo data.
+
+The authenticated API provides employee-owned profile and submission operations, HR-only employee directory/management and reports, and profile-scoped appreciation records. Employees can only list or update their own submissions; only HR can change submission status or add an HR response. HR can review records across employees. These checks are enforced by the API, not only by the UI. Dashboard totals and report charts are calculated from stored records.
+
+The employee directory's “Add an employee profile” action creates a `Pending invite` record only. This demo has no email delivery or account activation workflow, and pending profiles cannot sign in. Seeded accounts and sample business records are for local development only and are not production-ready or representative HR data.
 
 Run the focused tests from the repository root:
 

@@ -1,7 +1,29 @@
 "use client";
 
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
-import { AuthenticatedUser, getCurrentUser, signIn, signOut } from "../lib/auth";
+import {
+  Appreciation,
+  AuthenticatedUser,
+  Badge as BadgeRecord,
+  DashboardData,
+  PeopleReport,
+  Submission,
+  createAppreciation,
+  createEmployee,
+  createSubmission,
+  getAppreciations,
+  getBadges,
+  getCurrentUser,
+  getDashboard,
+  getEmployees,
+  getReports,
+  getSubmissions,
+  signIn,
+  signOut,
+  updateProfile,
+  updateEmployee,
+  updateSubmission,
+} from "../lib/auth";
 
 type Role = AuthenticatedUser["role"];
 type IconName =
@@ -28,16 +50,6 @@ type IconName =
   | "menu"
   | "close"
   | "lock";
-
-type Submission = {
-  id: string;
-  title: string;
-  type: "Feedback" | "Complaint" | "Appreciation";
-  date: string;
-  status: "In review" | "Resolved" | "Action taken";
-  summary: string;
-  response?: string;
-};
 
 const iconPaths: Record<IconName, ReactNode> = {
   home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
@@ -83,44 +95,10 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   );
 }
 
-const submissions: Submission[] = [
-  {
-    id: "PF-2408",
-    title: "Flexible hours for the design team",
-    type: "Feedback",
-    date: "Oct 18, 2024",
-    status: "In review",
-    summary: "I would love to explore a flexible start time for our team, especially on days with early client calls.",
-  },
-  {
-    id: "PF-2391",
-    title: "Quiet space near the studio",
-    type: "Complaint",
-    date: "Oct 12, 2024",
-    status: "Action taken",
-    summary: "The open studio can get a little loud during focus time. Could we add a quiet room or phone booths?",
-    response: "Thanks for raising this. We have reserved the small meeting room as a focus space each afternoon.",
-  },
-  {
-    id: "PF-2210",
-    title: "A thank-you for Maya",
-    type: "Appreciation",
-    date: "Sep 28, 2024",
-    status: "Resolved",
-    summary: "Maya went above and beyond to help onboard our new teammates this month.",
-    response: "Appreciation shared with Maya and added to her PeopleFlow profile.",
-  },
-];
-type NewSubmission = Pick<Submission, "title" | "type" | "summary">;
-
-const employees = [
-  { name: "Olivia Rhye", role: "Product Designer", team: "Design", initials: "OR", color: "lavender", status: "Active" },
-  { name: "Phoenix Baker", role: "Engineering Lead", team: "Engineering", initials: "PB", color: "peach", status: "Active" },
-  { name: "Lana Steiner", role: "People Partner", team: "People", initials: "LS", color: "mint", status: "Active" },
-  { name: "Demi Wilkinson", role: "Marketing Manager", team: "Marketing", initials: "DW", color: "blue", status: "Active" },
-  { name: "Candice Wu", role: "UX Researcher", team: "Design", initials: "CW", color: "rose", status: "Active" },
-  { name: "Natali Craig", role: "Operations Associate", team: "Operations", initials: "NC", color: "gold", status: "On leave" },
-];
+type NewSubmission = Pick<Submission, "title" | "type" | "summary"> & {
+  recipient_email?: string;
+  badge_slug?: string;
+};
 
 const navByRole: Record<Role, { label: string; icon: IconName }[]> = {
   hr: [
@@ -234,10 +212,26 @@ function MetricCard({ label, value, change, icon, tone }: { label: string; value
   );
 }
 
-function Dashboard({ user, onNavigate, items }: { user: AuthenticatedUser; onNavigate: (page: string) => void; items: Submission[] }) {
+function Dashboard({
+  user,
+  onNavigate,
+  items,
+  data,
+  appreciations,
+  badges,
+}: {
+  user: AuthenticatedUser;
+  onNavigate: (page: string) => void;
+  items: Submission[];
+  data: DashboardData | null;
+  appreciations: Appreciation[];
+  badges: BadgeRecord[];
+}) {
   const isHr = user.role === "hr";
   const firstName = user.name.split(" ")[0];
-  const hasSampleEmployeeData = user.email === "olivia@peopleflow.local";
+  const counts = data?.counts ?? {};
+  const myAwards = appreciations.filter((item) => item.recipient_id === user.id);
+  const recent = data?.recent_submissions ?? items.slice(0, 3);
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
@@ -255,29 +249,25 @@ function Dashboard({ user, onNavigate, items }: { user: AuthenticatedUser; onNav
       {isHr ? (
         <>
           <div className="metric-grid">
-            <MetricCard label="Total employees" value="248" change="+12 this month" icon="users" tone="tone-green" />
-            <MetricCard label="Open feedback" value="18" change="6 need attention" icon="message" tone="tone-lilac" />
-            <MetricCard label="Resolved this month" value="42" change="+18% from last month" icon="check" tone="tone-peach" />
-            <MetricCard label="Appreciation shared" value="86" change="+24 this month" icon="heart" tone="tone-yellow" />
+            <MetricCard label="Total employees" value={String(counts.employees ?? 0)} change="Persisted profiles" icon="users" tone="tone-green" />
+            <MetricCard label="Open feedback" value={String(counts.open_submissions ?? 0)} change="Waiting for HR" icon="message" tone="tone-lilac" />
+            <MetricCard label="Resolved this month" value={String(counts.resolved_this_month ?? 0)} change="Updated conversations" icon="check" tone="tone-peach" />
+            <MetricCard label="Appreciation shared" value={String(counts.appreciations_this_month ?? 0)} change="This month" icon="heart" tone="tone-yellow" />
           </div>
           <div className="dashboard-grid">
             <section className="panel recent-panel">
               <div className="panel-heading"><div><h2>Recent feedback</h2><p>Keep a pulse on what your people are saying.</p></div><button className="text-button" onClick={() => onNavigate("Feedback")}>View inbox <Icon name="arrow" size={15} /></button></div>
               <div className="feedback-list">
-                {[
-                  { name: "Olivia Rhye", team: "Design", initials: "OR", title: "Flexible hours for the design team", type: "Feedback", time: "2 hours ago", color: "lavender", status: "In review" as const },
-                  { name: "Phoenix Baker", team: "Engineering", initials: "PB", title: "Quiet space near the studio", type: "Complaint", time: "Yesterday", color: "peach", status: "Action taken" as const },
-                  { name: "Lana Steiner", team: "People", initials: "LS", title: "A thank-you for Maya", type: "Appreciation", time: "Oct 18", color: "mint", status: "Resolved" as const },
-                ].map((item) => (
-                  <button className="feedback-row" key={item.title} onClick={() => onNavigate("Feedback")}>
-                    <Avatar initials={item.initials} color={item.color} />
-                    <span className="feedback-main"><b>{item.title}</b><small>{item.name} · {item.team}</small></span>
+                {recent.length > 0 ? recent.map((item) => (
+                  <button className="feedback-row" key={item.record_id} onClick={() => onNavigate("Feedback")}>
+                    <Avatar initials={item.employee_initials} color="lavender" />
+                    <span className="feedback-main"><b>{item.title}</b><small>{item.employee_name} · {item.employee_team}</small></span>
                     <span className={`type-label type-${item.type.toLowerCase()}`}>{item.type}</span>
-                    <span className="feedback-time">{item.time}</span>
+                    <span className="feedback-time">{item.date}</span>
                     <StatusPill status={item.status} />
                     <Icon name="chevron" size={16} />
                   </button>
-                ))}
+                )) : <div className="empty-state">New conversations will appear here.</div>}
               </div>
             </section>
             <aside className="attention-card">
@@ -285,14 +275,14 @@ function Dashboard({ user, onNavigate, items }: { user: AuthenticatedUser; onNav
               <div className="eyebrow">A GENTLE NUDGE</div>
               <h2>A few things need your attention.</h2>
               <p>Being heard makes a difference. Here are a few conversations waiting for you.</p>
-              <div className="attention-item"><span className="attention-count">06</span><span><b>Feedback to review</b><small>Oldest from 3 days ago</small></span><Icon name="chevron" size={16} /></div>
-              <div className="attention-item"><span className="attention-count">02</span><span><b>New team members</b><small>Ready for an invite</small></span><Icon name="chevron" size={16} /></div>
+              <div className="attention-item"><span className="attention-count">{String(counts.open_submissions ?? 0).padStart(2, "0")}</span><span><b>Feedback to review</b><small>Open conversations</small></span><Icon name="chevron" size={16} /></div>
+              <div className="attention-item"><span className="attention-count">{String(counts.pending_invites ?? 0).padStart(2, "0")}</span><span><b>Pending invites</b><small>Profiles awaiting activation</small></span><Icon name="chevron" size={16} /></div>
               <button className="button button-dark full-button" onClick={() => onNavigate("Feedback")}>Take a look <Icon name="arrow" size={16} /></button>
             </aside>
           </div>
           <section className="appreciation-banner">
             <span className="banner-spark"><Icon name="heart" size={21} /></span>
-            <div><b>Good things are happening.</b><p>Your team shared 86 moments of appreciation this month. Keep that feeling going.</p></div>
+            <div><b>Good things are happening.</b><p>Your team shared {counts.appreciations_this_month ?? 0} moments of appreciation this month. Keep that feeling going.</p></div>
             <button className="text-button" onClick={() => onNavigate("Appreciation")}>See the good <Icon name="arrow" size={15} /></button>
             <span className="banner-decoration">✳</span>
           </section>
@@ -305,8 +295,8 @@ function Dashboard({ user, onNavigate, items }: { user: AuthenticatedUser; onNav
           </section>
           <div className="employee-stat-grid">
             <MetricCard label="Submissions" value={String(items.length)} change="Since you joined" icon="message" tone="tone-green" />
-            <MetricCard label="Moments celebrated" value={String(items.filter((item) => item.type === "Appreciation").length)} change="Keep the good going" icon="heart" tone="tone-peach" />
-            <MetricCard label="Badges earned" value={hasSampleEmployeeData ? "4" : "0"} change="You’re a bright spot" icon="award" tone="tone-yellow" />
+            <MetricCard label="Moments celebrated" value={String(counts.appreciations_received ?? 0)} change="Keep the good going" icon="heart" tone="tone-peach" />
+            <MetricCard label="Badges earned" value={String(counts.badges_earned ?? 0)} change="You’re a bright spot" icon="award" tone="tone-yellow" />
           </div>
           <div className="dashboard-grid employee-lower-grid">
             <section className="panel recent-panel">
@@ -317,11 +307,9 @@ function Dashboard({ user, onNavigate, items }: { user: AuthenticatedUser; onNav
             </section>
             <section className="panel badge-preview">
               <div className="panel-heading"><div><h2>Your bright spots</h2><p>Little things worth celebrating.</p></div><button className="text-button" onClick={() => onNavigate("My profile")}>All badges <Icon name="arrow" size={15} /></button></div>
-              {hasSampleEmployeeData ? <div className="badge-row">
-                <Badge icon="heart" name="Kind spirit" color="badge-rose" />
-                <Badge icon="spark" name="Idea person" color="badge-gold" />
-                <Badge icon="users" name="Team player" color="badge-mint" />
-              </div> : <div className="empty-state">Your first bright spot is waiting.</div>}
+              {myAwards.length > 0 ? <div className="badge-row">
+                {myAwards.slice(0, 3).map((award) => <Badge key={award.id} icon="award" name={award.badge_name} color={award.badge_tone} />)}
+              </div> : <div className="empty-state">Your first bright spot is waiting. {badges.length > 0 && `${badges.length} badges are ready to earn.`}</div>}
             </section>
           </div>
         </>
@@ -345,61 +333,131 @@ function EmployeesPage() {
   const [query, setQuery] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [notice, setNotice] = useState("");
-  const filtered = employees.filter((person) => `${person.name} ${person.role} ${person.team}`.toLowerCase().includes(query.toLowerCase()));
+  const [employees, setEmployees] = useState<AuthenticatedUser[]>([]);
+  const [metrics, setMetrics] = useState({ total: 0, active: 0, on_leave: 0, pending_invites: 0 });
+  const [error, setError] = useState("");
+  const filtered = employees.filter((person) => `${person.name} ${person.title} ${person.team}`.toLowerCase().includes(query.toLowerCase()));
 
-  function invite(event: FormEvent<HTMLFormElement>) {
+  async function loadEmployees() {
+    try {
+      const result = await getEmployees();
+      setEmployees(result.employees);
+      setMetrics({
+        total: result.total,
+        active: result.active,
+        on_leave: result.on_leave,
+        pending_invites: result.pending_invites,
+      });
+      setError("");
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load employee records.");
+    }
+  }
+
+  useEffect(() => {
+    void loadEmployees();
+  }, []);
+
+  async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setInviteOpen(false);
-    setNotice("Invite sent — your new teammate will hear from PeopleFlow soon.");
+    const form = new FormData(event.currentTarget);
+    try {
+      await createEmployee({
+        name: String(form.get("name") ?? ""),
+        email: String(form.get("email") ?? ""),
+        title: String(form.get("title") ?? ""),
+        team: String(form.get("team") ?? ""),
+      });
+      setInviteOpen(false);
+      setNotice("Profile saved as Pending invite. No invitation email was sent.");
+      await loadEmployees();
+    } catch (inviteError) {
+      setError(inviteError instanceof Error ? inviteError.message : "Could not create employee profile.");
+    }
+  }
+
+  async function changeStatus(employee: AuthenticatedUser, status: "Active" | "On leave" | "Inactive") {
+    try {
+      await updateEmployee(employee.id, { status });
+      await loadEmployees();
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : "Could not update employee status.");
+    }
   }
 
   return (
     <>
       <SectionHeading eyebrow="YOUR PEOPLE" title="Employees" description="Get to know the people who make your team, your team." action={<button className="button button-primary" onClick={() => setInviteOpen(true)}><Icon name="plus" size={16} /> Invite employee</button>} />
       {notice && <div className="notice-banner"><Icon name="check" size={17} />{notice}<button onClick={() => setNotice("")}><Icon name="close" size={15} /></button></div>}
+      {error && <div className="login-error" role="alert">{error}</div>}
       <div className="metric-grid compact-metrics">
-        <MetricCard label="All employees" value="248" change="Across 8 teams" icon="users" tone="tone-green" />
-        <MetricCard label="New this month" value="12" change="Welcome aboard" icon="spark" tone="tone-lilac" />
-        <MetricCard label="On leave" value="5" change="Hope you’re resting" icon="heart" tone="tone-peach" />
+        <MetricCard label="All employee profiles" value={String(metrics.total)} change={`${metrics.active} active`} icon="users" tone="tone-green" />
+        <MetricCard label="Pending invites" value={String(metrics.pending_invites)} change="No email delivery configured" icon="spark" tone="tone-lilac" />
+        <MetricCard label="On leave" value={String(metrics.on_leave)} change="Persisted status" icon="heart" tone="tone-peach" />
       </div>
       <section className="panel directory-panel">
         <div className="panel-heading directory-heading"><div><h2>Everyone, together</h2><p>A little snapshot of your growing team.</p></div><div className="directory-tools"><label className="search-field"><Icon name="search" size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search people..." /></label><button className="button button-secondary"><Icon name="filter" size={16} /> Filter</button></div></div>
         <div className="table-wrap">
           <table><thead><tr><th>NAME</th><th>TEAM</th><th>ROLE</th><th>STATUS</th><th /></tr></thead>
-            <tbody>{filtered.map((person) => <tr key={person.name}><td><span className="table-person"><Avatar initials={person.initials} color={person.color} small /><b>{person.name}</b></span></td><td>{person.team}</td><td>{person.role}</td><td><span className={`employee-status${person.status === "On leave" ? " status-leave" : ""}`}><span />{person.status}</span></td><td><button className="icon-button" aria-label={`Open ${person.name}`}><Icon name="chevron" size={17} /></button></td></tr>)}</tbody>
+            <tbody>{filtered.map((person) => <tr key={person.id}><td><span className="table-person"><Avatar initials={person.initials} color="lavender" small /><b>{person.name}</b></span></td><td>{person.team}</td><td>{person.title}</td><td>{person.status === "Pending invite" ? <span className="employee-status"><span />{person.status}</span> : <select className="employee-status-select" aria-label={`Update status for ${person.name}`} value={person.status} onChange={(event) => void changeStatus(person, event.target.value as "Active" | "On leave" | "Inactive")}><option>Active</option><option>On leave</option><option>Inactive</option></select>}</td><td><span className="icon-button" aria-hidden="true"><Icon name="chevron" size={17} /></span></td></tr>)}</tbody>
           </table>
-          {filtered.length === 0 && <div className="empty-state">No teammates match that search.</div>}
+          {filtered.length === 0 && <div className="empty-state">{error ? "Employee records could not be loaded." : "No teammates match that search."}</div>}
         </div>
-        <div className="table-footer"><span>Showing <b>{filtered.length}</b> of 248 employees</span><div><button className="button button-secondary" disabled>Previous</button><button className="button button-secondary">Next <Icon name="arrow" size={14} /></button></div></div>
+        <div className="table-footer"><span>Showing <b>{filtered.length}</b> of {metrics.total} employee profiles</span></div>
       </section>
-      {inviteOpen && <Modal title="Invite someone in" description="A new teammate, a new beginning." onClose={() => setInviteOpen(false)}><form className="modal-form" onSubmit={invite}><label>Full name<input required placeholder="e.g. Jamie Rivera" /></label><label>Work email<input type="email" required placeholder="jamie@company.com" /></label><label>Team<select defaultValue=""><option value="" disabled>Choose a team</option><option>Design</option><option>Engineering</option><option>People</option><option>Marketing</option></select></label><div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => setInviteOpen(false)}>Cancel</button><button className="button button-primary" type="submit">Send invite <Icon name="arrow" size={15} /></button></div></form></Modal>}
+      {inviteOpen && <Modal title="Add an employee profile" description="This saves a pending profile; invitation delivery is not configured." onClose={() => setInviteOpen(false)}><form className="modal-form" onSubmit={(event) => void invite(event)}><label>Full name<input name="name" required placeholder="e.g. Jamie Rivera" /></label><label>Work email<input name="email" type="email" required placeholder="jamie@company.com" /></label><label>Job title<input name="title" required placeholder="e.g. Product Designer" /></label><label>Team<select name="team" defaultValue="" required><option value="" disabled>Choose a team</option><option>Design</option><option>Engineering</option><option>People</option><option>Marketing</option><option>Operations</option></select></label><div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => setInviteOpen(false)}>Cancel</button><button className="button button-primary" type="submit">Save profile <Icon name="arrow" size={15} /></button></div></form></Modal>}
     </>
   );
 }
 
-function FeedbackPage({ items }: { items: Submission[] }) {
-  const [selected, setSelected] = useState(0);
+function FeedbackPage({ items, onUpdate }: { items: Submission[]; onUpdate: (item: Submission) => void }) {
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [filter, setFilter] = useState("All");
   const [reply, setReply] = useState("");
+  const [status, setStatus] = useState<Submission["status"]>("Action taken");
+  const [saving, setSaving] = useState(false);
   const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
   const visible = items.filter((item) => filter === "All" || item.type === filter);
-  const active = visible[Math.min(selected, Math.max(visible.length - 1, 0))];
+  const active = visible.find((item) => item.record_id === selectedId) ?? visible[0];
+
+  async function sendReply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!active || !reply.trim()) return;
+    setSaving(true);
+    setError("");
+    try {
+      const updated = await updateSubmission(active.record_id, {
+        response: reply.trim(),
+        status,
+      });
+      onUpdate(updated);
+      setReply("");
+      setSent(true);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save your response.");
+    } finally {
+      setSaving(false);
+    }
+  }
   return (
     <>
       <SectionHeading eyebrow="LISTENING IS THE FIRST STEP" title="Feedback & care" description="Every conversation is a chance to make things better." />
       <div className="inbox-layout">
         <section className="panel inbox-panel">
           <div className="inbox-toolbar"><label className="search-field"><Icon name="search" size={17} /><input placeholder="Find a conversation..." /></label><button className="icon-button" aria-label="Filter"><Icon name="filter" size={17} /></button></div>
-          <div className="filter-tabs">{["All", "Feedback", "Complaint", "Appreciation"].map((item) => <button className={filter === item ? "active" : ""} key={item} onClick={() => { setFilter(item); setSelected(0); }}>{item}<span>{item === "All" ? "18" : item === "Feedback" ? "9" : item === "Complaint" ? "5" : "4"}</span></button>)}</div>
-          <div className="inbox-items">{visible.map((item, index) => <button key={item.id} className={`inbox-item${index === selected ? " selected" : ""}`} onClick={() => { setSelected(index); setSent(false); }}><span className="inbox-item-top"><Avatar initials={index === 0 ? "OR" : index === 1 ? "PB" : "LS"} color={index === 0 ? "lavender" : index === 1 ? "peach" : "mint"} small /><span><b>{index === 0 ? "Olivia Rhye" : index === 1 ? "Phoenix Baker" : "Lana Steiner"}</b><small>{item.date}</small></span><span className={`type-label type-${item.type.toLowerCase()}`}>{item.type}</span></span><strong>{item.title}</strong><p>{item.summary}</p><StatusPill status={item.status} /></button>)}</div>
+          <div className="filter-tabs">{["All", "Feedback", "Complaint", "Appreciation"].map((item) => <button className={filter === item ? "active" : ""} key={item} onClick={() => { setFilter(item); setSelectedId(null); }}>{item}<span>{item === "All" ? items.length : items.filter((submission) => submission.type === item).length}</span></button>)}</div>
+          <div className="inbox-items">{visible.map((item) => <button key={item.record_id} className={`inbox-item${item.record_id === active?.record_id ? " selected" : ""}`} onClick={() => { setSelectedId(item.record_id); setSent(false); setError(""); }}><span className="inbox-item-top"><Avatar initials={item.employee_initials} color="lavender" small /><span><b>{item.employee_name}</b><small>{item.date}</small></span><span className={`type-label type-${item.type.toLowerCase()}`}>{item.type}</span></span><strong>{item.title}</strong><p>{item.summary}</p><StatusPill status={item.status} /></button>)}</div>
         </section>
         {active ? <section className="panel conversation-panel">
           <div className="conversation-top"><div><span className={`type-label type-${active.type.toLowerCase()}`}>{active.type}</span><span className="submission-id">{active.id}</span></div><button className="icon-button"><Icon name="menu" size={18} /></button></div>
-          <h2>{active.title}</h2><div className="conversation-author"><Avatar initials="OR" color="lavender" /><span><b>Olivia Rhye</b><small>Product Design · Shared {active.date}</small></span></div>
+          <h2>{active.title}</h2><div className="conversation-author"><Avatar initials={active.employee_initials} color="lavender" /><span><b>{active.employee_name}</b><small>{active.employee_title} · {active.employee_team} · Shared {active.date}</small></span></div>
           <div className="conversation-message"><p>{active.summary}</p></div>
           <div className="conversation-meta"><span><Icon name="clock" size={15} /> First response due in 1 day</span><button className="text-button">Assign to me <Icon name="chevron" size={14} /></button></div>
           <div className="timeline"><span className="timeline-line" /><div className="timeline-entry"><span className="timeline-dot" /><span><b>Conversation started</b><small>{active.date} · Shared privately with HR</small></span></div>{active.response && <div className="timeline-entry"><span className="timeline-dot done" /><span><b>HR team replied</b><small>{active.response}</small></span></div>}</div>
-          {sent ? <div className="reply-success"><Icon name="check" size={17} /> Your response has been shared with Olivia.</div> : <form className="reply-form" onSubmit={(event) => { event.preventDefault(); if (reply.trim()) { setSent(true); setReply(""); } }}><label htmlFor="reply">Your response <span>Only shared with Olivia</span></label><textarea id="reply" value={reply} onChange={(event) => setReply(event.target.value)} placeholder="A thoughtful response can make all the difference..." required /><div className="reply-actions"><button type="button" className="button button-secondary">Save for later</button><button className="button button-primary"><Icon name="send" size={15} /> Send response</button></div></form>}
+          {sent && <div className="reply-success"><Icon name="check" size={17} /> Your response has been saved for {active.employee_name}.</div>}
+          {error && <div className="login-error" role="alert">{error}</div>}
+          <form className="reply-form" onSubmit={(event) => void sendReply(event)}><label htmlFor="reply">Your response <span>Only shared with {active.employee_name}</span></label><textarea id="reply" value={reply} onChange={(event) => setReply(event.target.value)} placeholder="A thoughtful response can make all the difference..." required /><label htmlFor="response-status">Update status</label><select id="response-status" value={status} onChange={(event) => setStatus(event.target.value as Submission["status"])}><option>Action taken</option><option>Resolved</option><option>In review</option></select><div className="reply-actions"><button className="button button-primary" disabled={saving}><Icon name="send" size={15} /> {saving ? "Saving..." : "Save response"}</button></div></form>
         </section> : <section className="panel empty-state">No conversations in this category just yet.</section>}
       </div>
     </>
@@ -411,69 +469,147 @@ function Badge({ icon, name, color }: { icon: IconName; name: string; color: str
 }
 
 function AppreciationPage() {
+  const [appreciations, setAppreciations] = useState<Appreciation[]>([]);
+  const [badges, setBadges] = useState<BadgeRecord[]>([]);
+  const [employees, setEmployees] = useState<AuthenticatedUser[]>([]);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+
+  async function load() {
+    try {
+      const [recognitions, badgeRecords, employeeData] = await Promise.all([
+        getAppreciations(),
+        getBadges(),
+        getEmployees(),
+      ]);
+      setAppreciations(recognitions);
+      setBadges(badgeRecords);
+      setEmployees(employeeData.employees.filter((employee) => employee.status === "Active"));
+      setError("");
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "Could not load appreciation records.");
+    }
+  }
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  async function giveBadge(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      await createAppreciation({
+        recipient_email: String(form.get("recipient_email") ?? ""),
+        badge_slug: String(form.get("badge_slug") ?? ""),
+        message: String(form.get("message") ?? ""),
+      });
+      setOpen(false);
+      await load();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save appreciation.");
+    }
+  }
+
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+  const monthly = appreciations.filter((item) => item.created_at * 1000 >= monthStart.getTime());
+  const leaderboard = Object.values(monthly.reduce<Record<string, { name: string; initials: string; count: number }>>((result, item) => {
+    result[item.recipient_name] ??= { name: item.recipient_name, initials: item.recipient_initials, count: 0 };
+    result[item.recipient_name].count += 1;
+    return result;
+  }, {})).sort((a, b) => b.count - a.count);
   return (
     <>
-      <SectionHeading eyebrow="CELEBRATE THE GOOD" title="Appreciation" description="A little recognition goes a long way. Look at all the good your people are sharing." action={<button className="button button-primary"><Icon name="plus" size={16} /> Give a badge</button>} />
-      <div className="appreciation-hero"><div><span className="eyebrow">THIS MONTH, TOGETHER</span><h2>Good things grow<br />when we share them.</h2><p>86 moments of appreciation shared across your team this month.</p><button className="button button-dark">Share some gratitude <Icon name="arrow" size={15} /></button></div><div className="gratitude-art"><span>♡</span><i>✳</i><b>✦</b><small>✧</small></div></div>
+      <SectionHeading eyebrow="CELEBRATE THE GOOD" title="Appreciation" description="A little recognition goes a long way. Look at all the good your people are sharing." action={<button className="button button-primary" onClick={() => setOpen(true)}><Icon name="plus" size={16} /> Give a badge</button>} />
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <div className="appreciation-hero"><div><span className="eyebrow">THIS MONTH, TOGETHER</span><h2>Good things grow<br />when we share them.</h2><p>{monthly.length} moments of appreciation shared across your team this month.</p><button className="button button-dark" onClick={() => setOpen(true)}>Share some gratitude <Icon name="arrow" size={15} /></button></div><div className="gratitude-art"><span>♡</span><i>✳</i><b>✦</b><small>✧</small></div></div>
       <div className="appreciation-columns">
         <section className="panel recognition-panel"><div className="panel-heading"><div><h2>Recent recognition</h2><p>Kind words, passed along.</p></div><button className="text-button">This month <Icon name="chevron" size={14} /></button></div>
-          {[
-            { person: "Maya Chen", initials: "MC", color: "peach", from: "Lana Steiner", text: "For making every new teammate feel right at home.", badge: "Kind spirit", badgeTone: "badge-rose" },
-            { person: "Phoenix Baker", initials: "PB", color: "peach", from: "Jordan Lee", text: "For always finding a thoughtful solution when we get stuck.", badge: "Problem solver", badgeTone: "badge-gold" },
-            { person: "Olivia Rhye", initials: "OR", color: "lavender", from: "Demi Wilkinson", text: "For bringing so much curiosity and care to our work.", badge: "Bright ideas", badgeTone: "badge-mint" },
-          ].map((item) => <div className="recognition-row" key={item.person}><Avatar initials={item.initials} color={item.color} /><div className="recognition-copy"><b>{item.person} <span>from {item.from}</span></b><p>“{item.text}”</p><span className={`recognition-badge ${item.badgeTone}`}><Icon name="award" size={13} /> {item.badge}</span></div><span className="recognition-heart">♡</span></div>)}
+          {appreciations.length ? appreciations.slice(0, 8).map((item) => <div className="recognition-row" key={item.id}><Avatar initials={item.recipient_initials} color="peach" /><div className="recognition-copy"><b>{item.recipient_name} <span>from {item.sender_name}</span></b><p>“{item.message}”</p><span className={`recognition-badge ${item.badge_tone}`}><Icon name="award" size={13} /> {item.badge_name}</span></div><span className="recognition-heart">♡</span></div>) : <div className="empty-state">Appreciation shared by your team will appear here.</div>}
         </section>
         <section className="panel leaderboard-panel"><div className="panel-heading"><div><h2>Kindness in action</h2><p>Appreciation shared this month.</p></div><button className="icon-button"><Icon name="menu" size={17} /></button></div>
-          {[{ name: "Maya Chen", initials: "MC", color: "peach", count: 18 }, { name: "Olivia Rhye", initials: "OR", color: "lavender", count: 14 }, { name: "Phoenix Baker", initials: "PB", color: "peach", count: 12 }, { name: "Lana Steiner", initials: "LS", color: "mint", count: 9 }].map((person, index) => <div className="leader-row" key={person.name}><span className={`leader-rank${index === 0 ? " rank-first" : ""}`}>{String(index + 1).padStart(2, "0")}</span><Avatar initials={person.initials} color={person.color} small /><b>{person.name}</b><span className="leader-count"><Icon name="heart" size={14} /> {person.count}</span></div>)}
+          {leaderboard.slice(0, 5).map((person, index) => <div className="leader-row" key={person.name}><span className={`leader-rank${index === 0 ? " rank-first" : ""}`}>{String(index + 1).padStart(2, "0")}</span><Avatar initials={person.initials} color="peach" small /><b>{person.name}</b><span className="leader-count"><Icon name="heart" size={14} /> {person.count}</span></div>)}
           <div className="leader-note"><Icon name="spark" size={16} /> Every kind word makes a difference.</div>
         </section>
       </div>
+      {open && <Modal title="Give a badge" description="A thoughtful note will be saved to the recipient’s PeopleFlow profile." onClose={() => setOpen(false)}><form className="modal-form" onSubmit={(event) => void giveBadge(event)}><label>Teammate<select name="recipient_email" required defaultValue=""><option value="" disabled>Choose an employee</option>{employees.map((employee) => <option key={employee.id} value={employee.email}>{employee.name} · {employee.team}</option>)}</select></label><label>Badge<select name="badge_slug" required defaultValue=""><option value="" disabled>Choose a badge</option>{badges.map((badge) => <option key={badge.id} value={badge.slug}>{badge.name}</option>)}</select></label><label>Your note<textarea name="message" rows={3} minLength={3} required placeholder="What did they do that made a difference?" /></label><div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => setOpen(false)}>Cancel</button><button className="button button-primary" type="submit">Share appreciation</button></div></form></Modal>}
     </>
   );
 }
 
 function ReportsPage() {
-  const departments = [
-    { name: "Engineering", value: 82, count: "42 submissions" },
-    { name: "Design", value: 68, count: "35 submissions" },
-    { name: "Marketing", value: 54, count: "28 submissions" },
-    { name: "People", value: 43, count: "22 submissions" },
-    { name: "Operations", value: 31, count: "16 submissions" },
-  ];
+  const [report, setReport] = useState<PeopleReport | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void getReports().then(setReport).catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : "Could not load people insights.");
+    });
+  }, []);
+  const maxCount = Math.max(1, ...(report?.months.map((month) => month.feedback_count + month.other_count) ?? []));
   return (
     <>
       <SectionHeading eyebrow="A LITTLE PERSPECTIVE" title="People insights" description="Patterns that help us take better care of each other." action={<button className="button button-secondary"><Icon name="download" size={16} /> Export report</button>} />
-      <div className="report-period"><span>Showing insights for</span><button className="button button-secondary">October 2024 <Icon name="chevron" size={15} /></button><span className="report-updated">Updated just now</span></div>
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <div className="report-period"><span>Showing insights for</span><span className="button button-secondary">{report?.months.at(-1)?.month ?? "Loading"} <Icon name="chevron" size={15} /></span><span className="report-updated">From saved records</span></div>
       <div className="metric-grid">
-        <MetricCard label="People who shared" value="72%" change="+8% this month" icon="users" tone="tone-green" />
-        <MetricCard label="Average response time" value="1.8 days" change="0.4 days faster" icon="clock" tone="tone-lilac" />
-        <MetricCard label="Conversations closed" value="84%" change="+12% this month" icon="check" tone="tone-peach" />
-        <MetricCard label="Appreciation moments" value="86" change="+24 this month" icon="heart" tone="tone-yellow" />
+        <MetricCard label="People who shared" value={`${report?.metrics.people_shared_percent ?? 0}%`} change="Last six months" icon="users" tone="tone-green" />
+        <MetricCard label="Average response time" value={`${report?.metrics.average_response_days ?? 0} days`} change="For responded items" icon="clock" tone="tone-lilac" />
+        <MetricCard label="Conversations closed" value={`${report?.metrics.closed_percent ?? 0}%`} change="Last six months" icon="check" tone="tone-peach" />
+        <MetricCard label="Appreciation moments" value={String(report?.metrics.appreciations ?? 0)} change="Last six months" icon="heart" tone="tone-yellow" />
       </div>
       <div className="reports-grid">
         <section className="panel chart-panel"><div className="panel-heading"><div><h2>Listening over time</h2><p>Submissions across the last 6 months.</p></div><span className="chart-legend"><i /> Feedback</span></div>
-          <div className="bar-chart"><div className="chart-y-labels"><span>100</span><span>75</span><span>50</span><span>25</span><span>0</span></div><div className="chart-plot"><div className="chart-grid-lines"><i /><i /><i /><i /><i /></div><div className="chart-bars">{[{ month: "May", a: 43, b: 23 }, { month: "Jun", a: 56, b: 32 }, { month: "Jul", a: 49, b: 27 }, { month: "Aug", a: 70, b: 45 }, { month: "Sep", a: 62, b: 36 }, { month: "Oct", a: 85, b: 58 }].map((bar) => <div className="chart-month" key={bar.month}><div className="bar-pair"><i style={{ height: `${bar.a}%` }} /><i style={{ height: `${bar.b}%` }} /></div><span>{bar.month}</span></div>)}</div></div></div>
+          <div className="bar-chart"><div className="chart-y-labels"><span>{maxCount}</span><span>{Math.round(maxCount * .75)}</span><span>{Math.round(maxCount * .5)}</span><span>{Math.round(maxCount * .25)}</span><span>0</span></div><div className="chart-plot"><div className="chart-grid-lines"><i /><i /><i /><i /><i /></div><div className="chart-bars">{(report?.months ?? []).map((bar) => <div className="chart-month" key={bar.month}><div className="bar-pair"><i style={{ height: `${100 * bar.feedback_count / maxCount}%` }} /><i style={{ height: `${100 * bar.other_count / maxCount}%` }} /></div><span>{bar.month.slice(5)}</span></div>)}</div></div></div>
         </section>
         <section className="panel department-panel"><div className="panel-heading"><div><h2>By team</h2><p>People finding their voice.</p></div><Icon name="users" size={18} /></div>
-          {departments.map((dept) => <div className="department-bar" key={dept.name}><div className="department-label"><b>{dept.name}</b><small>{dept.count}</small></div><div className="progress-track"><span style={{ width: `${dept.value}%` }} /></div></div>)}
+          {(report?.teams ?? []).map((dept) => <div className="department-bar" key={dept.name}><div className="department-label"><b>{dept.name}</b><small>{dept.submissions} submissions · {dept.participation_percent}%</small></div><div className="progress-track"><span style={{ width: `${dept.participation_percent}%` }} /></div></div>)}
         </section>
       </div>
-      <section className="insight-callout"><span className="attention-icon"><Icon name="spark" size={19} /></span><div><b>A small thing worth noticing</b><p>More people shared feedback this month, and the time it takes to respond is getting shorter. That’s a good thing.</p></div><button className="text-button">Read the insight <Icon name="arrow" size={15} /></button></section>
+      <section className="insight-callout"><span className="attention-icon"><Icon name="spark" size={19} /></span><div><b>A small thing worth noticing</b><p>{report?.metrics.people_shared_percent ?? 0}% of active employees shared a conversation during this reporting period.</p></div></section>
     </>
   );
 }
 
-function ProfilePage({ onNavigate, items, user }: { onNavigate: (page: string) => void; items: Submission[]; user: AuthenticatedUser }) {
-  const hasSampleEmployeeData = user.email === "olivia@peopleflow.local";
+function ProfilePage({ onNavigate, items, user, onProfileChange }: { onNavigate: (page: string) => void; items: Submission[]; user: AuthenticatedUser; onProfileChange: (user: AuthenticatedUser) => void }) {
+  const [awards, setAwards] = useState<Appreciation[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void getAppreciations().then((records) => {
+      setAwards(records.filter((item) => item.recipient_id === user.id));
+    }).catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : "Could not load profile awards.");
+    });
+  }, [user.id]);
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      const updated = await updateProfile({
+        name: String(form.get("name") ?? ""),
+        bio: String(form.get("bio") ?? ""),
+      });
+      onProfileChange(updated);
+      setEditing(false);
+      setError("");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not update your profile.");
+    }
+  }
   return (
     <>
-      <SectionHeading eyebrow="YOUR LITTLE CORNER" title="My profile" description="A collection of the good you bring to work." action={<button className="button button-secondary"><Icon name="user" size={16} /> Edit profile</button>} />
-      <section className="profile-hero panel"><div className="profile-avatar">{user.initials}</div><div className="profile-identity"><span className="eyebrow">EMPLOYEE · {user.title.toUpperCase()}</span><h2>{user.name}</h2><p>{user.title} on the {user.team} team.</p><div className="profile-meta"><span><Icon name="users" size={15} /> {user.team} team</span><span><Icon name="clock" size={15} /> {user.email}</span></div></div><div className="profile-stats"><div><b>{items.length}</b><span>Things shared</span></div><i /><div><b>{user.email === "olivia@peopleflow.local" ? 4 : 0}</b><span>Badges earned</span></div></div></section>
+      <SectionHeading eyebrow="YOUR LITTLE CORNER" title="My profile" description="A collection of the good you bring to work." action={<button className="button button-secondary" onClick={() => setEditing(true)}><Icon name="user" size={16} /> Edit profile</button>} />
+      {error && <div className="login-error" role="alert">{error}</div>}
+      <section className="profile-hero panel"><div className="profile-avatar">{user.initials}</div><div className="profile-identity"><span className="eyebrow">EMPLOYEE · {user.title.toUpperCase()}</span><h2>{user.name}</h2><p>{user.bio || `${user.title} on the ${user.team} team.`}</p><div className="profile-meta"><span><Icon name="users" size={15} /> {user.team} team</span><span><Icon name="clock" size={15} /> {user.email}</span></div></div><div className="profile-stats"><div><b>{items.length}</b><span>Things shared</span></div><i /><div><b>{new Set(awards.map((award) => award.badge_slug)).size}</b><span>Badges earned</span></div></div></section>
       <div className="profile-content-grid">
-        <section className="panel profile-badges-panel"><div className="panel-heading"><div><h2>Your bright spots</h2><p>Little things people notice about you.</p></div><button className="text-button">See all <Icon name="arrow" size={15} /></button></div>{hasSampleEmployeeData ? <div className="profile-badges"><Badge icon="heart" name="Kind spirit" color="badge-rose" /><Badge icon="spark" name="Idea person" color="badge-gold" /><Badge icon="users" name="Team player" color="badge-mint" /><Badge icon="award" name="Curious mind" color="badge-blue" /></div> : <div className="empty-state">Your first bright spot is waiting.</div>}</section>
-        <section className="panel certificate-panel"><div className="panel-heading"><div><h2>Certificates</h2><p>Little milestones, kept safe.</p></div><Icon name="file" size={18} /></div>{hasSampleEmployeeData ? <><div className="certificate-item"><span className="certificate-icon"><Icon name="award" size={20} /></span><span><b>Thoughtful Teammate</b><small>PeopleFlow · September 2024</small></span><button className="icon-button" aria-label="Download certificate"><Icon name="download" size={16} /></button></div><div className="certificate-item"><span className="certificate-icon cert-lilac"><Icon name="spark" size={20} /></span><span><b>Creative Spark</b><small>PeopleFlow · July 2024</small></span><button className="icon-button" aria-label="Download certificate"><Icon name="download" size={16} /></button></div></> : <div className="empty-state">Certificates you earn will live here.</div>}</section>
+        <section className="panel profile-badges-panel"><div className="panel-heading"><div><h2>Your bright spots</h2><p>Little things people notice about you.</p></div></div>{awards.length > 0 ? <div className="profile-badges">{awards.map((award) => <Badge key={award.id} icon="award" name={award.badge_name} color={award.badge_tone} />)}</div> : <div className="empty-state">Your first bright spot is waiting.</div>}</section>
+        <section className="panel certificate-panel"><div className="panel-heading"><div><h2>Certificates</h2><p>Little milestones, kept safe.</p></div><Icon name="file" size={18} /></div><div className="empty-state">Certificates will appear here when available.</div></section>
       </div>
       <section className="panel profile-submissions"><div className="panel-heading"><div><h2>Your recent conversations</h2><p>What you’ve shared, and where things stand.</p></div><button className="text-button" onClick={() => onNavigate("My submissions")}>View all <Icon name="arrow" size={15} /></button></div>{items.length > 0 ? items.slice(0, 2).map((item) => <SubmissionRow key={item.id} item={item} onClick={() => onNavigate("My submissions")} />) : <div className="empty-state">Your shared conversations will appear here.</div>}</section>
+      {editing && <Modal title="Edit your profile" description="Update the name and introduction shown to your team." onClose={() => setEditing(false)}><form className="modal-form" onSubmit={(event) => void saveProfile(event)}><label>Full name<input name="name" required minLength={2} defaultValue={user.name} /></label><label>About you<textarea name="bio" maxLength={500} defaultValue={user.bio} rows={3} /></label><div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => setEditing(false)}>Cancel</button><button type="submit" className="button button-primary">Save profile</button></div></form></Modal>}
     </>
   );
 }
@@ -492,20 +628,45 @@ function SubmissionsPage({ onNavigate, items }: { onNavigate: (page: string) => 
   );
 }
 
-function FeedbackForm({ onSubmit }: { onSubmit: (item: NewSubmission) => void }) {
+function FeedbackForm({ onSubmit, badges }: { onSubmit: (item: NewSubmission) => Promise<void>; badges: BadgeRecord[] }) {
   const [kind, setKind] = useState<"Feedback" | "Complaint" | "Appreciation">("Feedback");
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setSubmitting(true);
+    setError("");
+    try {
+      await onSubmit({
+        title: String(form.get("title") ?? ""),
+        type: kind,
+        summary: String(form.get("message") ?? ""),
+        ...(kind === "Appreciation" ? {
+          recipient_email: String(form.get("recipient_email") ?? ""),
+          badge_slug: String(form.get("badge_slug") ?? ""),
+        } : {}),
+      });
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Could not save your message.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
   return (
     <>
       <SectionHeading eyebrow="A SAFE SPACE TO SHARE" title="What’s on your mind?" description="Your voice matters here. Share openly — your message goes straight to the People team." />
       <div className="new-feedback-layout">
-        <section className="panel feedback-form-panel"><form onSubmit={(event) => { event.preventDefault(); const data = new FormData(event.currentTarget); onSubmit({ title: String(data.get("title") ?? ""), type: kind, summary: String(data.get("message") ?? "") }); }}>
+        <section className="panel feedback-form-panel"><form onSubmit={(event) => void submit(event)}>
           <fieldset><legend>What would you like to share?</legend><div className="feedback-kind-options">{([{ name: "Feedback", icon: "message", desc: "An idea or thought" }, { name: "Complaint", icon: "heart", desc: "Something to address" }, { name: "Appreciation", icon: "spark", desc: "Celebrate someone" }] as const).map((item) => <button type="button" key={item.name} className={`kind-option${kind === item.name ? " selected" : ""}`} onClick={() => setKind(item.name)}><Icon name={item.icon} size={18} /><b>{item.name}</b><small>{item.desc}</small><span className="radio-dot" /></button>)}</div></fieldset>
-          {kind === "Appreciation" && <label>Who would you like to celebrate?<input required placeholder="A teammate’s name" /></label>}
+          {kind === "Appreciation" && <><label>Teammate’s work email<input name="recipient_email" type="email" required placeholder="teammate@company.com" /></label><label>Badge<select name="badge_slug" required defaultValue=""><option value="" disabled>Choose a badge</option>{badges.map((badge) => <option key={badge.slug} value={badge.slug}>{badge.name}</option>)}</select></label></>}
           <label htmlFor="feedback-title">Give it a title<input id="feedback-title" name="title" required placeholder="A short summary of what’s on your mind" /></label>
           <label htmlFor="feedback-message">Tell us a little more<textarea id="feedback-message" name="message" required rows={5} placeholder="Take your time. The more you share, the better we can understand..." /></label>
           <div className="privacy-choice"><span className="privacy-icon"><Icon name="user" size={17} /></span><span><b>Share privately with HR</b><small>Only your People team will see your message.</small></span><span className="privacy-toggle"><i /></span></div>
           <label className="optional-file">Add a file <span>Optional</span><input type="file" /></label>
-          <div className="form-submit-row"><span><Icon name="lock" size={15} /> Your message is private and secure.</span><button className="button button-primary">Send to HR <Icon name="arrow" size={15} /></button></div>
+          {error && <div className="login-error" role="alert">{error}</div>}
+          <div className="form-submit-row"><span><Icon name="lock" size={15} /> Your message is private and secure.</span><button className="button button-primary" disabled={submitting}>{submitting ? "Saving..." : kind === "Appreciation" ? "Share appreciation" : "Send to HR"} <Icon name="arrow" size={15} /></button></div>
         </form></section>
         <aside className="feedback-side-note"><span className="side-note-art"><Icon name="heart" size={26} /></span><h2>A little honesty can make a big difference.</h2><p>Thanks for taking a moment to help make this a better place to work. We read every message with care.</p><div className="side-note-promise"><Icon name="check" size={16} /><span><b>Always confidential</b><small>Your message is only shared with HR.</small></span></div><div className="side-note-promise"><Icon name="clock" size={16} /><span><b>We’ll get back to you</b><small>Usually within 2 business days.</small></span></div></aside>
       </div>
@@ -524,7 +685,11 @@ export default function Home() {
   const [page, setPage] = useState("Overview");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [userSubmissions, setUserSubmissions] = useState(submissions);
+  const [userSubmissions, setUserSubmissions] = useState<Submission[]>([]);
+  const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
+  const [badges, setBadges] = useState<BadgeRecord[]>([]);
+  const [appreciations, setAppreciations] = useState<Appreciation[]>([]);
+  const [dataError, setDataError] = useState("");
   const role = user?.role ?? null;
   const navigation = useMemo(() => role ? navByRole[role] : [], [role]);
 
@@ -534,13 +699,6 @@ export default function Home() {
       .then((authenticatedUser) => {
         if (active) {
           setUser(authenticatedUser);
-          if (authenticatedUser) {
-            setUserSubmissions(
-              authenticatedUser.role === "hr" || authenticatedUser.email === "olivia@peopleflow.local"
-                ? submissions
-                : [],
-            );
-          }
         }
       })
       .catch((error: unknown) => {
@@ -561,6 +719,35 @@ export default function Home() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!user) {
+      setUserSubmissions([]);
+      setDashboardData(null);
+      setBadges([]);
+      setAppreciations([]);
+      setDataError("");
+      return;
+    }
+    let active = true;
+    void Promise.all([getDashboard(), getSubmissions(), getBadges(), getAppreciations()])
+      .then(([dashboard, submissions, badgeRecords, recognitionRecords]) => {
+        if (!active) return;
+        setDashboardData(dashboard);
+        setUserSubmissions(submissions);
+        setBadges(badgeRecords);
+        setAppreciations(recognitionRecords);
+        setDataError("");
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setDataError(error instanceof Error ? error.message : "Could not load PeopleFlow records.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
   function navigate(nextPage: string) {
     setPage(nextPage);
     setMobileNavOpen(false);
@@ -569,11 +756,6 @@ export default function Home() {
   async function finishLogin(email: string, password: string) {
     const authenticatedUser = await signIn(email, password);
     setUser(authenticatedUser);
-    setUserSubmissions(
-      authenticatedUser.role === "hr" || authenticatedUser.email === "olivia@peopleflow.local"
-        ? submissions
-        : [],
-    );
     setAuthCheckError("");
     setPage("Overview");
   }
@@ -582,7 +764,6 @@ export default function Home() {
     try {
       await signOut();
       setUser(null);
-      setUserSubmissions(submissions);
       setPage("Overview");
       setToast("");
     } catch (error) {
@@ -590,16 +771,25 @@ export default function Home() {
     }
   }
 
-  function submitFeedback(item: NewSubmission) {
-    const nextSubmission: Submission = {
-      ...item,
-      id: `PF-${String(2411 + userSubmissions.length).padStart(4, "0")}`,
-      date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-      status: "In review",
-    };
+  async function submitFeedback(item: NewSubmission) {
+    const nextSubmission = await createSubmission(item);
     setUserSubmissions((current) => [nextSubmission, ...current]);
+    setDashboardData((current) => current ? {
+      ...current,
+      counts: { ...current.counts, submissions: (current.counts.submissions ?? 0) + 1 },
+      recent_submissions: [nextSubmission, ...current.recent_submissions].slice(0, 5),
+    } : current);
     setToast("Your message is on its way. Thanks for sharing with care.");
     setPage("My submissions");
+  }
+
+  async function saveSubmission(item: Submission) {
+    setUserSubmissions((current) => current.map((existing) => existing.record_id === item.record_id ? item : existing));
+    try {
+      setDashboardData(await getDashboard());
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : "Could not refresh dashboard data.");
+    }
   }
 
   if (isCheckingSession) {
@@ -614,7 +804,7 @@ export default function Home() {
         <div className="workspace-switch"><span className="workspace-icon">P</span><span><b>PeopleFlow</b><small>{role === "hr" ? "HR · People team" : "Employee · Acme Studio"}</small></span><Icon name="chevron" size={15} /></div>
         <div className="nav-label">WORKSPACE</div>
         <nav className="side-nav" aria-label="Main navigation">
-          {navigation.map((item) => <button key={item.label} className={`nav-item${page === item.label || (page === "Feedback" && item.label === "Feedback") ? " active" : ""}`} onClick={() => navigate(item.label)}><Icon name={item.icon} size={18} /><span>{item.label}</span>{role === "hr" && item.label === "Feedback" && <small className="nav-count">6</small>}</button>)}
+          {navigation.map((item) => <button key={item.label} className={`nav-item${page === item.label || (page === "Feedback" && item.label === "Feedback") ? " active" : ""}`} onClick={() => navigate(item.label)}><Icon name={item.icon} size={18} /><span>{item.label}</span>{role === "hr" && item.label === "Feedback" && <small className="nav-count">{dashboardData?.counts.open_submissions ?? 0}</small>}</button>)}
         </nav>
         <div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><Icon name="spark" size={17} /></span><b>A little note</b><p>{role === "hr" ? "Listening is one of the kindest things we can do." : "You deserve to feel heard, every day."}</p><button className="text-button" onClick={() => navigate(role === "hr" ? "Appreciation" : "New feedback")}>Learn more <Icon name="arrow" size={14} /></button></div><button className="nav-item settings-link"><Icon name="user" size={18} /><span>Help & support</span></button><button className="sidebar-profile" onClick={() => { void handleSignOut(); }}><Avatar initials={user.initials} color={role === "hr" ? "mint" : "lavender"} small /><span><b>{user.name}</b><small>{user.title} · {role === "hr" ? "HR" : "Employee"}</small></span><Icon name="logout" size={16} /></button></div>
       </aside>
@@ -622,15 +812,16 @@ export default function Home() {
       <main className="main-area">
         <header className="topbar"><button className="mobile-menu icon-button" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation"><Icon name="menu" /></button><div className="breadcrumb"><span>PeopleFlow</span><Icon name="chevron" size={14} /><b>{page}</b></div><div className="topbar-actions"><label className="global-search"><Icon name="search" size={17} /><input placeholder="Search anything..." /></label><button className="notification-button icon-button" aria-label="Notifications"><Icon name="bell" size={18} /><i /></button><span className="topbar-divider" /><button className="topbar-user" onClick={() => { void handleSignOut(); }} aria-label={`Sign out ${user.name}`} title="Sign out"><Avatar initials={user.initials} color={role === "hr" ? "mint" : "lavender"} small /><span>{user.name}</span><small className="topbar-role">{role === "hr" ? "HR" : "Employee"}</small><Icon name="logout" size={14} /></button></div></header>
         {toast && <div className="toast"><Icon name="check" size={17} />{toast}<button onClick={() => setToast("")}><Icon name="close" size={15} /></button></div>}
+        {dataError && <div className="login-error" role="alert">Could not load saved records: {dataError}</div>}
         <div className="page-content">
-          {page === "Overview" && <Dashboard user={user} onNavigate={navigate} items={userSubmissions} />}
+          {page === "Overview" && <Dashboard user={user} onNavigate={navigate} items={userSubmissions} data={dashboardData} appreciations={appreciations} badges={badges} />}
           {page === "Employees" && role === "hr" && <EmployeesPage />}
-          {page === "Feedback" && role === "hr" && <FeedbackPage items={userSubmissions} />}
+          {page === "Feedback" && role === "hr" && <FeedbackPage items={userSubmissions} onUpdate={(item) => void saveSubmission(item)} />}
           {page === "Appreciation" && role === "hr" && <AppreciationPage />}
           {page === "Reports" && role === "hr" && <ReportsPage />}
-          {page === "My profile" && role === "employee" && <ProfilePage onNavigate={navigate} items={userSubmissions} user={user} />}
+          {page === "My profile" && role === "employee" && <ProfilePage onNavigate={navigate} items={userSubmissions} user={user} onProfileChange={setUser} />}
           {page === "My submissions" && role === "employee" && <SubmissionsPage onNavigate={navigate} items={userSubmissions} />}
-          {page === "New feedback" && role === "employee" && <FeedbackForm onSubmit={submitFeedback} />}
+          {page === "New feedback" && role === "employee" && <FeedbackForm onSubmit={submitFeedback} badges={badges} />}
         </div>
         <footer className="app-footer"><span>© 2024 PeopleFlow</span><span>Made for people, by people <span className="footer-heart">♥</span></span></footer>
       </main>
